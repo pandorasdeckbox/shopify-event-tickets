@@ -6,7 +6,7 @@ Shopify embedded app for generating printable event ticket check-in sheets direc
 
 - Searches your Shopify product catalog for event ticket products and variants
 - Pulls matching orders for the selected ticket variant directly from the Admin API
-- Aggregates one row per order, keeps ticket quantities intact, and sorts by attendee name
+- Aggregates one row per order, keeps ticket quantities intact, and sorts by ascending order number so earliest buyers appear first
 - Opens a print-ready HTML check-in sheet in the same format as your existing manual sheets
 - Exports the same buyer list as CSV for backup or spreadsheet use
 

@@ -170,15 +170,9 @@ export async function buildTicketReport(session, { productId, variantId }) {
     cursor = orders?.pageInfo?.endCursor || null;
   }
 
-  const rows = [...rowsByOrderId.values()].sort((left, right) => {
-    const lastCompare = safeString(left.last_name).localeCompare(safeString(right.last_name));
-    if (lastCompare !== 0) return lastCompare;
-
-    const firstCompare = safeString(left.first_name).localeCompare(safeString(right.first_name));
-    if (firstCompare !== 0) return firstCompare;
-
-    return safeString(left.order).localeCompare(safeString(right.order));
-  });
+  const rows = [...rowsByOrderId.values()].sort((left, right) =>
+    compareOrderNumbers(left.order, right.order)
+  );
 
   const totalTickets = rows.reduce((sum, row) => sum + Number(row.qty || 0), 0);
 
@@ -449,6 +443,25 @@ function toDateOnly(value) {
 
 function safeString(value) {
   return String(value || '').trim().toLowerCase();
+}
+
+function compareOrderNumbers(left, right) {
+  const leftNumber = orderNumberFromName(left);
+  const rightNumber = orderNumberFromName(right);
+
+  if (leftNumber !== null && rightNumber === null) return -1;
+  if (leftNumber === null && rightNumber !== null) return 1;
+  if (leftNumber !== null && rightNumber !== null) {
+    if (leftNumber < rightNumber) return -1;
+    if (leftNumber > rightNumber) return 1;
+  }
+
+  return safeString(left).localeCompare(safeString(right));
+}
+
+function orderNumberFromName(value) {
+  const match = String(value || '').trim().match(/(\d+)$/);
+  return match ? BigInt(match[1]) : null;
 }
 
 function formatGeneratedTimestamp(date) {
