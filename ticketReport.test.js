@@ -104,3 +104,46 @@ test('keeps the default catalog search scoped to non-archived event products', a
 
   assert.equal(variables.query, 'product_type:EVENT -status:archived');
 });
+
+test('returns catalog products newest-created first', async t => {
+  let graphqlQuery;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    graphqlQuery = JSON.parse(options.body).query;
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          products: {
+            nodes: [
+              {
+                id: 'gid://shopify/Product/10',
+                title: 'Older Event',
+                createdAt: '2026-01-01T10:00:00Z',
+                status: 'ACTIVE',
+                variants: { nodes: [] },
+              },
+              {
+                id: 'gid://shopify/Product/11',
+                title: 'Newer Event',
+                createdAt: '2026-02-01T10:00:00Z',
+                status: 'ACTIVE',
+                variants: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
+    };
+  });
+
+  const products = await searchProducts(
+    { shop: 'example.myshopify.com', accessToken: 'test-token' }
+  );
+
+  assert.deepEqual(
+    products.map(product => product.title),
+    ['Newer Event', 'Older Event']
+  );
+  assert.match(graphqlQuery, /createdAt/);
+  assert.match(graphqlQuery, /sortKey: CREATED_AT, reverse: true/);
+});

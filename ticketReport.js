@@ -13,6 +13,7 @@ export async function searchProducts(session, searchText = '') {
       nodes {
         id
         title
+        createdAt
         status
         featuredImage {
           url
@@ -34,20 +35,22 @@ export async function searchProducts(session, searchText = '') {
   const payload = await runGraphql(session, query, { query: searchQuery });
   const nodes = payload.data?.products?.nodes || [];
 
-  return nodes.map(product => ({
-    id: product.id,
-    legacyResourceId: gidToNumeric(product.id),
-    title: product.title,
-    status: product.status,
-    image: product.featuredImage?.url || '',
-    variants: (product.variants?.nodes || []).map(variant => ({
-      id: variant.id,
-      legacyResourceId: variant.legacyResourceId || gidToNumeric(variant.id),
-      title: variant.title,
-      sku: variant.sku || '',
-      barcode: variant.barcode || '',
-    })),
-  }));
+  return [...nodes]
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+    .map(product => ({
+      id: product.id,
+      legacyResourceId: gidToNumeric(product.id),
+      title: product.title,
+      status: product.status,
+      image: product.featuredImage?.url || '',
+      variants: (product.variants?.nodes || []).map(variant => ({
+        id: variant.id,
+        legacyResourceId: variant.legacyResourceId || gidToNumeric(variant.id),
+        title: variant.title,
+        sku: variant.sku || '',
+        barcode: variant.barcode || '',
+      })),
+    }));
 }
 
 export async function buildTicketReport(session, { productId, variantId }) {
