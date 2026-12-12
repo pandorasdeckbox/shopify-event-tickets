@@ -398,8 +398,8 @@ export function toCsv(rows) {
 
 function buildProductSearchQuery(searchText) {
   const value = String(searchText || '').trim();
-  if (!value) return 'product_type:EVENT';
-  return `(${value}) AND product_type:EVENT`;
+  if (!value) return 'product_type:EVENT -status:archived';
+  return `(${value}) AND product_type:EVENT AND -status:archived`;
 }
 
 async function runGraphql(session, query, variables) {

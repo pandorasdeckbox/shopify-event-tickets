@@ -69,7 +69,7 @@ test('sorts ticket buyers by ascending numeric order number', async t => {
   );
 });
 
-test('limits catalog searches to event products', async t => {
+test('limits catalog searches to non-archived event products', async t => {
   let variables;
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     variables = JSON.parse(options.body).variables;
@@ -85,10 +85,10 @@ test('limits catalog searches to event products', async t => {
   );
 
   assert.deepEqual(products, []);
-  assert.equal(variables.query, '(Chaos) AND product_type:EVENT');
+  assert.equal(variables.query, '(Chaos) AND product_type:EVENT AND -status:archived');
 });
 
-test('keeps the default catalog search scoped to event products', async t => {
+test('keeps the default catalog search scoped to non-archived event products', async t => {
   let variables;
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
     variables = JSON.parse(options.body).variables;
@@ -102,5 +102,5 @@ test('keeps the default catalog search scoped to event products', async t => {
     { shop: 'example.myshopify.com', accessToken: 'test-token' }
   );
 
-  assert.equal(variables.query, 'product_type:EVENT');
+  assert.equal(variables.query, 'product_type:EVENT -status:archived');
 });
