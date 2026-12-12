@@ -85,7 +85,7 @@ test('limits catalog searches to non-archived event products', async t => {
   );
 
   assert.deepEqual(products, []);
-  assert.equal(variables.query, '(Chaos) AND product_type:EVENT AND -status:archived');
+  assert.equal(variables.query, '(Chaos) AND EVENT AND -status:archived');
 });
 
 test('keeps the default catalog search scoped to non-archived event products', async t => {
@@ -102,7 +102,7 @@ test('keeps the default catalog search scoped to non-archived event products', a
     { shop: 'example.myshopify.com', accessToken: 'test-token' }
   );
 
-  assert.equal(variables.query, 'product_type:EVENT -status:archived');
+  assert.equal(variables.query, 'EVENT AND -status:archived');
 });
 
 test('returns catalog products newest-created first', async t => {
@@ -119,6 +119,7 @@ test('returns catalog products newest-created first', async t => {
                 id: 'gid://shopify/Product/10',
                 title: 'Older Event',
                 createdAt: '2026-01-01T10:00:00Z',
+                productType: 'MTG - EVENT - Magic',
                 status: 'ACTIVE',
                 variants: { nodes: [] },
               },
@@ -126,10 +127,12 @@ test('returns catalog products newest-created first', async t => {
                 id: 'gid://shopify/Product/11',
                 title: 'Newer Event',
                 createdAt: '2026-02-01T10:00:00Z',
+                productType: 'MTG - EVENT - Magic',
                 status: 'ACTIVE',
                 variants: { nodes: [] },
               },
             ],
+            pageInfo: { hasNextPage: false, endCursor: null },
           },
         },
       }),
@@ -146,4 +149,64 @@ test('returns catalog products newest-created first', async t => {
   );
   assert.match(graphqlQuery, /createdAt/);
   assert.match(graphqlQuery, /sortKey: CREATED_AT, reverse: true/);
+});
+
+test('filters by EVENT in product type and continues through product pages', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const variables = JSON.parse(options.body).variables;
+    requests.push(variables);
+    const firstPage = requests.length === 1;
+    const nodes = firstPage
+      ? Array.from({ length: 25 }, (_, index) => ({
+          id: `gid://shopify/Product/${index + 1}`,
+          title: `EVENT - Non-event listing ${index + 1}`,
+          createdAt: `2026-03-${String(25 - index).padStart(2, '0')}T10:00:00Z`,
+          productType: 'Trading Cards',
+          status: 'ACTIVE',
+          variants: { nodes: [] },
+        }))
+      : [
+          {
+            id: 'gid://shopify/Product/100',
+            title: 'MTG Sealed Chaos Prerelease',
+            createdAt: '2026-12-12T10:00:00Z',
+            productType: 'MTG - EVENT - Magic',
+            status: 'ACTIVE',
+            variants: { nodes: [] },
+          },
+          {
+            id: 'gid://shopify/Product/101',
+            title: 'Event supplies',
+            createdAt: '2026-12-11T10:00:00Z',
+            productType: 'Event Tickets',
+            status: 'ACTIVE',
+            variants: { nodes: [] },
+          },
+        ];
+
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          products: {
+            nodes,
+            pageInfo: firstPage
+              ? { hasNextPage: true, endCursor: 'page-2' }
+              : { hasNextPage: false, endCursor: null },
+          },
+        },
+      }),
+    };
+  });
+
+  const products = await searchProducts(
+    { shop: 'example.myshopify.com', accessToken: 'test-token' }
+  );
+
+  assert.deepEqual(
+    products.map(product => product.legacyResourceId),
+    ['100', '101']
+  );
+  assert.deepEqual(requests.map(request => request.cursor), [null, 'page-2']);
 });

@@ -8,12 +8,17 @@ const INCLUDED_FINANCIAL_STATUSES = new Set([
 ]);
 
 export async function searchProducts(session, searchText = '') {
-  const query = `query ProductSearch($query: String!) {
-    products(first: 25, query: $query, sortKey: CREATED_AT, reverse: true) {
+  const query = `query ProductSearch($query: String!, $cursor: String) {
+    products(first: 25, after: $cursor, query: $query, sortKey: CREATED_AT, reverse: true) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       nodes {
         id
         title
         createdAt
+        productType
         status
         featuredImage {
           url
@@ -32,10 +37,31 @@ export async function searchProducts(session, searchText = '') {
   }`;
 
   const searchQuery = buildProductSearchQuery(searchText);
-  const payload = await runGraphql(session, query, { query: searchQuery });
-  const nodes = payload.data?.products?.nodes || [];
+  const matchingProducts = [];
+  let cursor = null;
 
-  return [...nodes]
+  while (matchingProducts.length < 25) {
+    const payload = await runGraphql(session, query, {
+      query: searchQuery,
+      cursor,
+    });
+    const connection = payload.data?.products;
+    const nodes = connection?.nodes || [];
+
+    matchingProducts.push(...nodes.filter(product =>
+      String(product.productType || '').toUpperCase().includes('EVENT')
+    ));
+
+    const pageInfo = connection?.pageInfo;
+    if (!pageInfo?.hasNextPage) break;
+    if (!pageInfo.endCursor) {
+      throw new Error('Product search pagination returned no cursor');
+    }
+    cursor = pageInfo.endCursor;
+  }
+
+  return matchingProducts
+    .slice(0, 25)
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
     .map(product => ({
       id: product.id,
@@ -401,8 +427,8 @@ export function toCsv(rows) {
 
 function buildProductSearchQuery(searchText) {
   const value = String(searchText || '').trim();
-  if (!value) return 'product_type:EVENT -status:archived';
-  return `(${value}) AND product_type:EVENT AND -status:archived`;
+  if (!value) return 'EVENT AND -status:archived';
+  return `(${value}) AND EVENT AND -status:archived`;
 }
 
 async function runGraphql(session, query, variables) {
