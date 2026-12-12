@@ -399,7 +399,7 @@ export function toCsv(rows) {
 function buildProductSearchQuery(searchText) {
   const value = String(searchText || '').trim();
   if (!value) return 'product_type:EVENT';
-  return value;
+  return `(${value}) AND product_type:EVENT`;
 }
 
 async function runGraphql(session, query, variables) {

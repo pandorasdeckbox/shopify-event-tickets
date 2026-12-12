@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTicketReport } from './ticketReport.js';
+import { buildTicketReport, searchProducts } from './ticketReport.js';
 
 function makeOrder(name, id, firstName) {
   return {
@@ -67,4 +67,40 @@ test('sorts ticket buyers by ascending numeric order number', async t => {
     report.rows.map(row => row.order),
     ['#PDB999', '#PDB1000', '#PDB20008']
   );
+});
+
+test('limits catalog searches to event products', async t => {
+  let variables;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    variables = JSON.parse(options.body).variables;
+    return {
+      ok: true,
+      json: async () => ({ data: { products: { nodes: [] } } }),
+    };
+  });
+
+  const products = await searchProducts(
+    { shop: 'example.myshopify.com', accessToken: 'test-token' },
+    'Chaos'
+  );
+
+  assert.deepEqual(products, []);
+  assert.equal(variables.query, '(Chaos) AND product_type:EVENT');
+});
+
+test('keeps the default catalog search scoped to event products', async t => {
+  let variables;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    variables = JSON.parse(options.body).variables;
+    return {
+      ok: true,
+      json: async () => ({ data: { products: { nodes: [] } } }),
+    };
+  });
+
+  await searchProducts(
+    { shop: 'example.myshopify.com', accessToken: 'test-token' }
+  );
+
+  assert.equal(variables.query, 'product_type:EVENT');
 });
