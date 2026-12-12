@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTicketReport, searchProducts } from './ticketReport.js';
+import { archiveEventProduct, buildTicketReport, searchProducts } from './ticketReport.js';
 
 function makeOrder(name, id, firstName) {
   return {
@@ -209,4 +209,112 @@ test('filters by EVENT in product type and continues through product pages', asy
     ['100', '101']
   );
   assert.deepEqual(requests.map(request => request.cursor), [null, 'page-2']);
+});
+
+test('archives an event product and verifies Shopify changed its status', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const request = JSON.parse(options.body);
+    requests.push(request);
+    if (request.query.includes('ArchiveEventPreflight')) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: {
+            product: {
+              id: 'gid://shopify/Product/123',
+              productType: 'MTG - EVENT - Magic',
+              status: 'ACTIVE',
+            },
+          },
+        }),
+      };
+    }
+
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          productUpdate: {
+            product: { id: 'gid://shopify/Product/123', status: 'ARCHIVED' },
+            userErrors: [],
+          },
+        },
+      }),
+    };
+  });
+
+  const product = await archiveEventProduct(
+    { shop: 'example.myshopify.com', accessToken: 'test-token' },
+    '123'
+  );
+
+  assert.deepEqual(product, { id: 'gid://shopify/Product/123', status: 'ARCHIVED' });
+  assert.deepEqual(requests[1].variables.input, {
+    id: 'gid://shopify/Product/123',
+    status: 'ARCHIVED',
+  });
+  assert.match(requests[1].query, /productUpdate\(input: \$input\)/);
+});
+
+test('does not archive products whose type does not contain EVENT', async t => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          product: {
+            id: 'gid://shopify/Product/123',
+            productType: 'Trading Cards',
+            status: 'ACTIVE',
+          },
+        },
+      }),
+    };
+  });
+
+  await assert.rejects(
+    archiveEventProduct(
+      { shop: 'example.myshopify.com', accessToken: 'test-token' },
+      '123'
+    ),
+    /Only products with EVENT in their product type/
+  );
+  assert.equal(requests, 1);
+});
+
+test('surfaces Shopify product update user errors', async t => {
+  let requestCount = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    requestCount += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        data: requestCount === 1
+          ? {
+              product: {
+                id: 'gid://shopify/Product/123',
+                productType: 'MTG - EVENT - Magic',
+                status: 'ACTIVE',
+              },
+            }
+          : {
+              productUpdate: {
+                product: null,
+                userErrors: [{ field: ['status'], message: 'Not authorized' }],
+              },
+            },
+      }),
+    };
+  });
+
+  await assert.rejects(
+    archiveEventProduct(
+      { shop: 'example.myshopify.com', accessToken: 'test-token' },
+      '123'
+    ),
+    /Not authorized/
+  );
 });

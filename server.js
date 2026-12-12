@@ -8,7 +8,7 @@ import { ApiVersion, LogSeverity, Session, shopifyApi } from '@shopify/shopify-a
 import '@shopify/shopify-api/adapters/node';
 
 import { getSettings, initDatabase, saveSettings, sessionStorage } from './database.js';
-import { buildTicketReport, renderCheckinSheet, searchProducts, toCsv } from './ticketReport.js';
+import { archiveEventProduct, buildTicketReport, renderCheckinSheet, searchProducts, toCsv } from './ticketReport.js';
 
 dotenv.config();
 
@@ -40,7 +40,7 @@ const oauthStateStorage = new Map();
 const shopify = shopifyApi({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET,
-  scopes: ['read_products', 'read_orders'],
+  scopes: ['read_products', 'write_products', 'read_orders'],
   hostName: appOrigin.replace(/^https?:\/\//, ''),
   hostScheme: 'https',
   apiVersion: ApiVersion.January25,
@@ -119,7 +119,7 @@ app.get('/auth', async (req, res) => {
 
     const authUrl = `https://${sanitizedShop}/admin/oauth/authorize?` + new URLSearchParams({
       client_id: process.env.SHOPIFY_API_KEY,
-      scope: 'read_products,read_orders',
+      scope: 'read_products,write_products,read_orders',
       redirect_uri: `${appOrigin}/auth/callback`,
       state,
     }).toString();
@@ -196,6 +196,24 @@ app.get('/api/products', withSession(async (req, res) => {
   const query = String(req.query.query || '');
   const products = await searchProducts(req.shopifySession, query);
   res.json({ products });
+}));
+
+app.post('/api/products/:productId/archive', withSession(async (req, res) => {
+  if (req.get('origin') !== appOrigin) {
+    return res.status(403).json({ error: 'Invalid request origin' });
+  }
+
+  const scopes = new Set(String(req.shopifySession.scope || '').split(/[,\s]+/).filter(Boolean));
+  if (!scopes.has('write_products')) {
+    return res.status(403).json({
+      error: 'Reconnect Shopify to grant product archiving access.',
+      needsReauth: true,
+      authUrl: `/auth?shop=${encodeURIComponent(req.shopifySession.shop)}`,
+    });
+  }
+
+  const product = await archiveEventProduct(req.shopifySession, req.params.productId);
+  res.json({ product });
 }));
 
 app.get('/api/report', withSession(async (req, res) => {

@@ -43,6 +43,7 @@ Create a Shopify app and configure:
 2. Allowed redirection URL: `https://your-domain.com/auth/callback`
 3. Admin API scopes:
    - `read_products`
+   - `write_products`
    - `read_orders`
 
 ## Railway Setup
@@ -97,6 +98,7 @@ https://your-app-url/auth?shop=your-store.myshopify.com
 | GET | `/auth` | Start OAuth |
 | GET | `/auth/callback` | Complete OAuth |
 | GET | `/api/products` | Search products and variants |
+| POST | `/api/products/:productId/archive` | Archive an event product (requires `write_products`) |
 | GET | `/api/report` | Preview orders for the selected ticket variant |
 | GET | `/api/checkin-sheet` | Render printable HTML sheet |
 | GET | `/api/export/checkin.csv` | Download CSV export |
@@ -106,6 +108,7 @@ https://your-app-url/auth?shop=your-store.myshopify.com
 ## Notes
 
 - The app currently treats cancelled, refunded, and voided orders as excluded from the check-in list.
+- Archiving events requires the `write_products` scope; existing installations must reconnect to grant it.
 - `read_orders` is enough for the app to function, but Shopify may limit how far back the app can read orders unless broader historical order access is granted on the store.
 - Product search uses Shopify Admin search syntax. Simple title keywords usually work well.
 - The printable sheet opens in a separate tab so it can be printed cleanly from the browser.

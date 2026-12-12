@@ -79,6 +79,61 @@ export async function searchProducts(session, searchText = '') {
     }));
 }
 
+export async function archiveEventProduct(session, productId) {
+  const numericProductId = numericId(productId);
+  if (!numericProductId) {
+    throw new Error('Missing or invalid product ID');
+  }
+
+  const id = `gid://shopify/Product/${numericProductId}`;
+  const productQuery = `query ArchiveEventPreflight($id: ID!) {
+    product(id: $id) {
+      id
+      productType
+      status
+    }
+  }`;
+  const productPayload = await runGraphql(session, productQuery, { id });
+  const product = productPayload.data?.product;
+
+  if (!product) {
+    throw new Error('Product not found');
+  }
+  if (!String(product.productType || '').toUpperCase().includes('EVENT')) {
+    throw new Error('Only products with EVENT in their product type can be archived here');
+  }
+  if (product.status === 'ARCHIVED') {
+    return { id: product.id, status: product.status };
+  }
+
+  const mutation = `mutation ArchiveEventProduct($input: ProductInput!) {
+    productUpdate(input: $input) {
+      product {
+        id
+        status
+      }
+      userErrors {
+        field
+        message
+      }
+    }
+  }`;
+  const payload = await runGraphql(session, mutation, {
+    input: { id, status: 'ARCHIVED' },
+  });
+  const result = payload.data?.productUpdate;
+  const userErrors = result?.userErrors || [];
+
+  if (userErrors.length) {
+    throw new Error(userErrors.map(error => error.message).join('; '));
+  }
+  if (result?.product?.status !== 'ARCHIVED') {
+    throw new Error('Shopify did not confirm that the event product was archived');
+  }
+
+  return { id: result.product.id, status: result.product.status };
+}
+
 export async function buildTicketReport(session, { productId, variantId }) {
   const numericProductId = numericId(productId);
   const numericVariantId = numericId(variantId);

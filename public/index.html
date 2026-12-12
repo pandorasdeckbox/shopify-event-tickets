@@ -345,6 +345,58 @@
       white-space: nowrap;
     }
 
+    .product-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .archive-event-button {
+      color: var(--danger);
+      background: #fff;
+      border: 1px solid #e6b5ad;
+      white-space: nowrap;
+    }
+
+    .archive-event-button:hover {
+      border-color: var(--danger);
+      background: #fff6f5;
+    }
+
+    .archive-dialog {
+      width: min(440px, calc(100vw - 32px));
+      padding: 24px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      color: var(--ink);
+      box-shadow: 0 18px 48px rgba(32, 34, 35, 0.2);
+    }
+
+    .archive-dialog::backdrop {
+      background: rgba(32, 34, 35, 0.45);
+    }
+
+    .archive-dialog h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+    }
+
+    .archive-dialog p {
+      margin: 0;
+    }
+
+    .archive-dialog .hint {
+      margin-top: 10px;
+    }
+
+    .archive-dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 20px;
+    }
+
     .product-card {
       border: 1px solid var(--line);
       border-radius: 10px;
@@ -566,6 +618,19 @@
         <a id="downloadButton" class="button ghost disabled" href="#">Download CSV</a>
       </div>
     </section>
+
+    <dialog id="archiveDialog" class="archive-dialog" aria-labelledby="archiveDialogTitle" aria-describedby="archiveDialogDescription">
+      <h2 id="archiveDialogTitle">Archive this event?</h2>
+      <p id="archiveDialogDescription">Archive <strong id="archiveProductName"></strong>?</p>
+      <p class="hint">It will be removed from this event list. You can unarchive it later in Shopify Admin.</p>
+      <div id="archiveDialogStatus" class="message" role="status" aria-live="polite"></div>
+      <div id="archiveDialogError" class="message error" role="alert" hidden></div>
+      <a id="archiveReauthButton" class="button ghost" href="#" target="_top" rel="noopener" hidden>Reconnect Shopify</a>
+      <div class="archive-dialog-actions">
+        <button id="cancelArchiveButton" class="ghost" type="button">Cancel</button>
+        <button id="confirmArchiveButton" class="archive-event-button" type="button">Archive event</button>
+      </div>
+    </dialog>
   </main>
 
   <script>
@@ -578,6 +643,13 @@
     const message = document.getElementById('message');
     const searchReauthButton = document.getElementById('searchReauthButton');
     const results = document.getElementById('results');
+    const archiveDialog = document.getElementById('archiveDialog');
+    const archiveProductName = document.getElementById('archiveProductName');
+    const archiveDialogStatus = document.getElementById('archiveDialogStatus');
+    const archiveDialogError = document.getElementById('archiveDialogError');
+    const archiveReauthButton = document.getElementById('archiveReauthButton');
+    const cancelArchiveButton = document.getElementById('cancelArchiveButton');
+    const confirmArchiveButton = document.getElementById('confirmArchiveButton');
     const selectedEventPanel = document.getElementById('selectedEventPanel');
     const selectedEventSummary = document.getElementById('selectedEventSummary');
     const reportMessage = document.getElementById('reportMessage');
@@ -591,6 +663,8 @@
     let selectedVariant = null;
     let currentProducts = [];
     let reportLoaded = false;
+    let pendingArchiveProduct = null;
+    let archiveInProgress = false;
     let searchRequestId = 0;
     let reportRequestId = 0;
 
@@ -696,6 +770,12 @@
         const editLink = adminUrl
           ? `<a class="button ghost edit-event-link" href="${escapeHtml(adminUrl)}" target="_blank" rel="noopener noreferrer">Edit event</a>`
           : '';
+        const productActions = adminUrl
+          ? `<div class="product-actions">
+              ${editLink}
+              <button class="button archive-event-button archive-list-button" data-product-id="${escapeHtml(product.id)}" type="button" aria-label="Archive ${escapeHtml(product.title)}">Archive event</button>
+            </div>`
+          : '';
         const productHeader = `
           <span class="product-header">
             ${thumb}
@@ -726,7 +806,7 @@
                 ${productHeader}
                 ${variantTitle ? `<span class="single-variant-title">${escapeHtml(variantTitle)}</span>` : ''}
               </button>
-              ${editLink}
+              ${productActions}
             </div>`;
         }
 
@@ -759,7 +839,7 @@
               ${productHeader}
               <div class="variant-list">${variantButtons}</div>
             </div>
-            ${editLink}
+            ${productActions}
           </div>`;
       }).join('');
 
@@ -770,6 +850,22 @@
           if (!product || !variant) return;
 
           selectTicket(product, variant, products);
+        });
+      }
+
+      for (const button of results.querySelectorAll('.archive-list-button')) {
+        button.addEventListener('click', () => {
+          const product = products.find(item => String(item.id) === button.dataset.productId);
+          if (!product) return;
+
+          pendingArchiveProduct = product;
+          archiveProductName.textContent = product.title;
+          archiveDialogStatus.textContent = '';
+          archiveDialogError.textContent = '';
+          archiveDialogError.hidden = true;
+          archiveReauthButton.hidden = true;
+          archiveDialog.showModal();
+          confirmArchiveButton.focus();
         });
       }
     }
@@ -795,7 +891,7 @@
     async function searchCatalog() {
       if (!shop) {
         setMessage('Open this app from Shopify admin to load events.', 'error');
-        return;
+        return false;
       }
 
       const requestId = ++searchRequestId;
@@ -824,22 +920,90 @@
         setMessage(searchText
           ? `${count} ${noun} found.`
           : `Showing ${count} recent non-archived ${noun}, newest first.`, 'success');
+        return true;
       } catch (error) {
-        if (requestId !== searchRequestId) return;
+        if (requestId !== searchRequestId) return false;
         currentProducts = [];
         results.innerHTML = '<div class="empty">Could not load events.</div>';
         setMessage(error.message, 'error');
+        return false;
       } finally {
         if (requestId === searchRequestId) searchButton.disabled = false;
       }
     }
 
     function showReauthorization(link, data) {
-      if (data.needsReauth && data.authUrl) {
+      if (data?.needsReauth && data.authUrl) {
         link.href = data.authUrl;
         link.hidden = false;
       }
     }
+
+    async function archiveSelectedProduct() {
+      if (!pendingArchiveProduct || archiveInProgress) return;
+
+      const product = pendingArchiveProduct;
+      const productId = String(product.legacyResourceId || '');
+      if (!/^\d+$/.test(productId)) {
+        archiveDialogError.textContent = 'This event does not have a valid Shopify product ID.';
+        archiveDialogError.hidden = false;
+        return;
+      }
+
+      archiveInProgress = true;
+      cancelArchiveButton.disabled = true;
+      confirmArchiveButton.disabled = true;
+      archiveDialogError.hidden = true;
+      archiveReauthButton.hidden = true;
+      archiveDialogStatus.textContent = `Archiving "${product.title}"...`;
+
+      try {
+        const query = new URLSearchParams({ shop });
+        const response = await fetch(`/api/products/${encodeURIComponent(productId)}/archive?${query}`, {
+          method: 'POST',
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          showReauthorization(archiveReauthButton, data);
+          throw new Error(data?.error || 'Could not archive this event.');
+        }
+        if (data?.product?.status !== 'ARCHIVED') {
+          throw new Error('Shopify did not confirm that the event was archived.');
+        }
+
+        archiveDialog.close();
+        pendingArchiveProduct = null;
+        const refreshed = await searchCatalog();
+        if (refreshed) {
+          setMessage(`Archived "${product.title}". ${message.textContent}`, 'success');
+        } else {
+          setMessage(`"${product.title}" was archived, but the event list could not be refreshed. ${message.textContent}`, 'error');
+        }
+      } catch (error) {
+        archiveDialogStatus.textContent = '';
+        archiveDialogError.textContent = error.message;
+        archiveDialogError.hidden = false;
+      } finally {
+        archiveInProgress = false;
+        cancelArchiveButton.disabled = false;
+        confirmArchiveButton.disabled = false;
+      }
+    }
+
+    archiveDialog.addEventListener('cancel', event => {
+      if (archiveInProgress) event.preventDefault();
+    });
+    archiveDialog.addEventListener('close', () => {
+      if (archiveInProgress) return;
+      pendingArchiveProduct = null;
+      archiveDialogStatus.textContent = '';
+      archiveDialogError.textContent = '';
+      archiveDialogError.hidden = true;
+      archiveReauthButton.hidden = true;
+    });
+    cancelArchiveButton.addEventListener('click', () => archiveDialog.close());
+    confirmArchiveButton.addEventListener('click', archiveSelectedProduct);
 
     async function loadOrders() {
       if (!shop || !selectedProduct || !selectedVariant) return;
