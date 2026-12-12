@@ -295,6 +295,27 @@
       gap: 9px;
     }
 
+    .product-card-single {
+      width: 100%;
+      align-items: stretch;
+      justify-content: stretch;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .product-card-single:hover,
+    .product-card-single.active {
+      border-color: #9bc9ba;
+      background: var(--accent-soft);
+    }
+
+    .single-variant-title {
+      padding-left: 66px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
     .product-header {
       display: flex;
       gap: 12px;
@@ -352,13 +373,6 @@
       background: var(--accent-soft);
       border-color: #9bc9ba;
       color: var(--accent-2);
-    }
-
-    .variant-meta {
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 500;
-      font-family: var(--font-mono);
     }
 
     .selection-card {
@@ -611,8 +625,7 @@
 
       selectionCard.innerHTML = `
         <strong>${escapeHtml(selectedProduct.title)}</strong>
-        <div class="subtle">${escapeHtml(selectedVariant.title || 'Default Title')}</div>
-        <div class="subtle">Variant ID <code>${escapeHtml(String(selectedVariant.legacyResourceId || ''))}</code></div>
+        ${defaultSubtitle ? `<div class="subtle">${escapeHtml(defaultSubtitle)}</div>` : ''}
       `;
 
       if (resetEventFields || !eventTitleInput.value.trim()) {
@@ -646,14 +659,48 @@
       results.innerHTML = products.map(product => {
         const thumb = product.image
           ? `<img class="product-thumb" src="${escapeHtml(product.image)}" alt="">`
-          : '<div class="product-thumb thumb-placeholder">T</div>';
+          : '<span class="product-thumb thumb-placeholder">T</span>';
+        const variants = Array.isArray(product.variants) ? product.variants : [];
+        const productHeader = `
+          <span class="product-header">
+            ${thumb}
+            <span>
+              <span class="product-title">${escapeHtml(product.title)}</span>
+              <span class="product-meta">Product ${escapeHtml(String(product.legacyResourceId || ''))}</span>
+            </span>
+          </span>`;
 
-        const variants = product.variants.length
-          ? product.variants.map(variant => {
-              const isActive = selectedVariant && String(selectedVariant.id) === String(variant.id);
-              const subtitle = [variant.title && variant.title !== 'Default Title' ? variant.title : '', variant.sku ? `SKU ${variant.sku}` : '']
-                .filter(Boolean)
-                .join(' · ');
+        if (variants.length === 1) {
+          const variant = variants[0];
+          const variantTitle = variant.title && variant.title !== 'Default Title' ? variant.title : '';
+          const isActive = selectedProduct &&
+            String(selectedProduct.id) === String(product.id) &&
+            selectedVariant &&
+            String(selectedVariant.id) === String(variant.id);
+          const accessibleName = [product.title, variantTitle].filter(Boolean).join(', ');
+
+          return `
+            <button
+              class="product-card product-card-single ${isActive ? 'active' : ''}"
+              data-product-id="${escapeHtml(product.id)}"
+              data-variant-id="${escapeHtml(variant.id)}"
+              type="button"
+              aria-label="Select ${escapeHtml(accessibleName)}"
+              aria-pressed="${Boolean(isActive)}"
+            >
+              ${productHeader}
+              ${variantTitle ? `<span class="single-variant-title">${escapeHtml(variantTitle)}</span>` : ''}
+            </button>`;
+        }
+
+        const variantButtons = variants.length
+          ? variants.map(variant => {
+              const variantTitle = variant.title && variant.title !== 'Default Title' ? variant.title : '';
+              const isActive = selectedProduct &&
+                String(selectedProduct.id) === String(product.id) &&
+                selectedVariant &&
+                String(selectedVariant.id) === String(variant.id);
+              const accessibleName = [product.title, variantTitle || 'variant'].join(', ');
 
               return `
                 <button
@@ -661,29 +708,22 @@
                   data-product-id="${escapeHtml(product.id)}"
                   data-variant-id="${escapeHtml(variant.id)}"
                   type="button"
+                  aria-label="Select ${escapeHtml(accessibleName)}"
+                  aria-pressed="${Boolean(isActive)}"
                 >
-                  <span>
-                    ${escapeHtml(subtitle || 'Default Title')}
-                  </span>
-                  <span class="variant-meta">${escapeHtml(String(variant.legacyResourceId || ''))}</span>
+                  <span>${escapeHtml(variantTitle)}</span>
                 </button>`;
             }).join('')
           : '<div class="subtle">No variants found.</div>';
 
         return `
           <div class="product-card">
-            <div class="product-header">
-              ${thumb}
-              <div>
-                <div class="product-title">${escapeHtml(product.title)}</div>
-                <div class="product-meta">Product ${escapeHtml(String(product.legacyResourceId || ''))}</div>
-              </div>
-            </div>
-            <div class="variant-list">${variants}</div>
+            ${productHeader}
+            <div class="variant-list">${variantButtons}</div>
           </div>`;
       }).join('');
 
-      for (const button of results.querySelectorAll('.variant-button')) {
+      for (const button of results.querySelectorAll('.product-card-single, .variant-button')) {
         button.addEventListener('click', () => {
           const product = products.find(item => String(item.id) === button.dataset.productId);
           const variant = product?.variants.find(item => String(item.id) === button.dataset.variantId);
