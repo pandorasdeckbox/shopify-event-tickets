@@ -154,6 +154,10 @@
       margin-bottom: 0;
     }
 
+    .workflow-panel + .workflow-panel {
+      margin-top: 16px;
+    }
+
     .workflow-step-heading {
       display: flex;
       align-items: flex-start;
@@ -320,9 +324,25 @@
     .result-list {
       display: grid;
       gap: 10px;
-      max-height: 520px;
+      max-height: 260px;
       overflow: auto;
       padding-right: 2px;
+    }
+
+    .product-result {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .product-result > .product-card {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .edit-event-link {
+      flex: 0 0 auto;
+      white-space: nowrap;
     }
 
     .product-card {
@@ -623,6 +643,15 @@
       return variant?.title && variant.title !== 'Default Title' ? variant.title : '';
     }
 
+    function getProductAdminUrl(product) {
+      const shopDomain = String(shop || '').toLowerCase();
+      const productId = String(product.legacyResourceId || '');
+      if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopDomain) || !/^\d+$/.test(productId)) {
+        return '';
+      }
+      return `https://${shopDomain}/admin/products/${productId}`;
+    }
+
     function clearSelectedEvent() {
       reportRequestId += 1;
       selectedProduct = null;
@@ -663,6 +692,10 @@
           ? `<img class="product-thumb" src="${escapeHtml(product.image)}" alt="">`
           : '<span class="product-thumb thumb-placeholder">T</span>';
         const variants = Array.isArray(product.variants) ? product.variants : [];
+        const adminUrl = getProductAdminUrl(product);
+        const editLink = adminUrl
+          ? `<a class="button ghost edit-event-link" href="${escapeHtml(adminUrl)}" target="_blank" rel="noopener noreferrer">Edit event</a>`
+          : '';
         const productHeader = `
           <span class="product-header">
             ${thumb}
@@ -681,17 +714,20 @@
           const accessibleName = [product.title, variantTitle].filter(Boolean).join(', ');
 
           return `
-            <button
-              class="product-card product-card-single ${isActive ? 'active' : ''}"
-              data-product-id="${escapeHtml(product.id)}"
-              data-variant-id="${escapeHtml(variant.id)}"
-              type="button"
-              aria-label="Select ${escapeHtml(accessibleName)}"
-              aria-pressed="${Boolean(isActive)}"
-            >
-              ${productHeader}
-              ${variantTitle ? `<span class="single-variant-title">${escapeHtml(variantTitle)}</span>` : ''}
-            </button>`;
+            <div class="product-result">
+              <button
+                class="product-card product-card-single ${isActive ? 'active' : ''}"
+                data-product-id="${escapeHtml(product.id)}"
+                data-variant-id="${escapeHtml(variant.id)}"
+                type="button"
+                aria-label="Select ${escapeHtml(accessibleName)}"
+                aria-pressed="${Boolean(isActive)}"
+              >
+                ${productHeader}
+                ${variantTitle ? `<span class="single-variant-title">${escapeHtml(variantTitle)}</span>` : ''}
+              </button>
+              ${editLink}
+            </div>`;
         }
 
         const variantButtons = variants.length
@@ -718,9 +754,12 @@
           : '<div class="subtle">No variants found.</div>';
 
         return `
-          <div class="product-card">
-            ${productHeader}
-            <div class="variant-list">${variantButtons}</div>
+          <div class="product-result">
+            <div class="product-card">
+              ${productHeader}
+              <div class="variant-list">${variantButtons}</div>
+            </div>
+            ${editLink}
           </div>`;
       }).join('');
 
