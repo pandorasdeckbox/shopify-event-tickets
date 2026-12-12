@@ -347,15 +347,6 @@
       overflow-wrap: anywhere;
     }
 
-    .product-meta {
-      display: block;
-      margin-top: 3px;
-      color: var(--muted);
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.045em;
-    }
-
     .variant-list {
       display: grid;
       gap: 8px;
@@ -672,7 +663,6 @@
             ${thumb}
             <span>
               <span class="product-title">${escapeHtml(product.title)}</span>
-              <span class="product-meta">Product ${escapeHtml(String(product.legacyResourceId || ''))}</span>
             </span>
           </span>`;
 
