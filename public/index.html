@@ -296,7 +296,9 @@
     }
 
     .product-card-single {
+      display: grid;
       width: 100%;
+      min-height: 80px;
       align-items: stretch;
       justify-content: stretch;
       text-align: left;
@@ -339,11 +341,15 @@
     }
 
     .product-title {
+      display: block;
       font-weight: 650;
       font-size: 13px;
+      overflow-wrap: anywhere;
     }
 
     .product-meta {
+      display: block;
+      margin-top: 3px;
       color: var(--muted);
       font-size: 10px;
       text-transform: uppercase;
