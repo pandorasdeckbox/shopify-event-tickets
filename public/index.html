@@ -636,6 +636,8 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const shop = params.get('shop');
+    const recentlyArchivedProductsStorageKey = `shopifyEventTickets:recentlyArchivedProducts:${shop || 'no-shop'}`;
+    const archiveSuppressionDurationMs = 60 * 60 * 1000;
 
     const searchForm = document.getElementById('searchForm');
     const searchInput = document.getElementById('searchInput');
@@ -662,6 +664,7 @@
     let selectedProduct = null;
     let selectedVariant = null;
     let currentProducts = [];
+    let recentlyArchivedProducts = new Map();
     let reportLoaded = false;
     let pendingArchiveProduct = null;
     let archiveInProgress = false;
@@ -678,6 +681,63 @@
     function setStatus(element, text, type = '') {
       element.textContent = text;
       element.className = `message ${type}`.trim();
+    }
+
+    function getRecentArchiveSuppressions() {
+      const now = Date.now();
+      const activeProducts = new Map(
+        [...recentlyArchivedProducts].filter(([, expiresAt]) => Number.isFinite(expiresAt) && expiresAt > now)
+      );
+      let shouldPersist = activeProducts.size !== recentlyArchivedProducts.size;
+      let warning = '';
+
+      try {
+        const raw = sessionStorage.getItem(recentlyArchivedProductsStorageKey);
+        const stored = raw ? JSON.parse(raw) : {};
+        if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+          throw new Error('Saved archive suppression data must be an object.');
+        }
+
+        const activeStoredCount = Object.entries(stored).filter(([productId, expiresAt]) => {
+          if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+            shouldPersist = true;
+            return false;
+          }
+
+          const currentExpiry = activeProducts.get(productId) || 0;
+          if (currentExpiry > expiresAt) shouldPersist = true;
+          activeProducts.set(productId, Math.max(currentExpiry, expiresAt));
+          return true;
+        }).length;
+        if (activeStoredCount !== activeProducts.size) shouldPersist = true;
+
+        if (shouldPersist) {
+          sessionStorage.setItem(recentlyArchivedProductsStorageKey, JSON.stringify(Object.fromEntries(activeProducts)));
+        }
+      } catch (error) {
+        console.error('Could not read or update recently archived event session storage.', error);
+        warning = 'Recently archived event suppression could not be loaded or saved; archived items may reappear.';
+      }
+
+      recentlyArchivedProducts = activeProducts;
+      return { products: activeProducts, warning };
+    }
+
+    function rememberRecentlyArchivedProduct(productId) {
+      const suppressions = getRecentArchiveSuppressions();
+      suppressions.products.set(String(productId), Date.now() + archiveSuppressionDurationMs);
+      recentlyArchivedProducts = suppressions.products;
+
+      try {
+        sessionStorage.setItem(
+          recentlyArchivedProductsStorageKey,
+          JSON.stringify(Object.fromEntries(recentlyArchivedProducts))
+        );
+        return '';
+      } catch (error) {
+        console.error('Could not save recently archived event session storage.', error);
+        return 'This event will remain hidden in this tab, but may reappear after a reload.';
+      }
     }
 
     function escapeHtml(value) {
@@ -888,7 +948,7 @@
       }).join('');
     }
 
-    async function searchCatalog() {
+    async function searchCatalog({ preserveResults = false } = {}) {
       if (!shop) {
         setMessage('Open this app from Shopify admin to load events.', 'error');
         return false;
@@ -900,7 +960,9 @@
       clearSelectedEvent();
       setMessage(searchText ? 'Searching events...' : 'Loading recent events...');
       searchReauthButton.hidden = true;
-      results.innerHTML = '<div class="empty">Loading events...</div>';
+      if (!preserveResults) {
+        results.innerHTML = '<div class="empty">Loading events...</div>';
+      }
 
       try {
         const query = new URLSearchParams({ shop, query: searchText });
@@ -913,13 +975,19 @@
           throw new Error(data.error || 'Catalog search failed');
         }
 
-        currentProducts = Array.isArray(data.products) ? data.products : [];
+        const archiveSuppressions = getRecentArchiveSuppressions();
+        currentProducts = (Array.isArray(data.products) ? data.products : [])
+          .filter(product => !archiveSuppressions.products.has(String(product.id)));
         renderResults(currentProducts);
         const count = currentProducts.length;
         const noun = `event${count === 1 ? '' : 's'}`;
-        setMessage(searchText
+        const catalogMessage = searchText
           ? `${count} ${noun} found.`
-          : `Showing ${count} recent non-archived ${noun}, newest first.`, 'success');
+          : `Showing ${count} recent non-archived ${noun}, newest first.`;
+        setMessage(
+          archiveSuppressions.warning ? `${catalogMessage} ${archiveSuppressions.warning}` : catalogMessage,
+          archiveSuppressions.warning ? 'error' : 'success'
+        );
         return true;
       } catch (error) {
         if (requestId !== searchRequestId) return false;
@@ -972,13 +1040,28 @@
           throw new Error('Shopify did not confirm that the event was archived.');
         }
 
+        const suppressionWarning = rememberRecentlyArchivedProduct(product.id);
+        currentProducts = currentProducts.filter(item => String(item.id) !== String(product.id));
+        renderResults(currentProducts);
         archiveDialog.close();
         pendingArchiveProduct = null;
-        const refreshed = await searchCatalog();
+        const refreshed = await searchCatalog({ preserveResults: true });
         if (refreshed) {
-          setMessage(`Archived "${product.title}". ${message.textContent}`, 'success');
+          const refreshMessage = message.textContent;
+          const hasWarning = message.classList.contains('error') || Boolean(suppressionWarning);
+          const warningSuffix = suppressionWarning && !refreshMessage.includes(suppressionWarning)
+            ? ` ${suppressionWarning}`
+            : '';
+          setMessage(
+            `Archived "${product.title}". ${refreshMessage}${warningSuffix}`,
+            hasWarning ? 'error' : 'success'
+          );
         } else {
-          setMessage(`"${product.title}" was archived, but the event list could not be refreshed. ${message.textContent}`, 'error');
+          const warningSuffix = suppressionWarning ? ` ${suppressionWarning}` : '';
+          setMessage(
+            `"${product.title}" was archived, but the event list could not be refreshed. ${message.textContent}${warningSuffix}`,
+            'error'
+          );
         }
       } catch (error) {
         archiveDialogStatus.textContent = '';
